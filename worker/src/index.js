@@ -415,30 +415,32 @@ async function executeVoiceTool(env, name, args = {}) {
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: `Provide a crisp, factual, up-to-date 3-sentence briefing with exact current numbers/rules for: ${query}` }] }],
           tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 350 }
+          generationConfig: { temperature: 0.2, maxOutputTokens: 2048 }
         })
       });
       if (resp.ok) {
         const data = await resp.json();
         const parts = data?.candidates?.[0]?.content?.parts || [];
-        const answer = parts.map(p => p.text || '').join(' ').trim();
+        const answer = parts.filter(p => !p.thought && p.text).map(p => p.text).join(' ').trim();
         const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
         const sources = chunks.slice(0, 3).map(c => c?.web?.title || c?.web?.uri).filter(Boolean);
-        return {
-          status: 'ok',
-          query,
-          grounded: true,
-          summary: answer || 'No summary returned.',
-          sources
-        };
+        if (answer) {
+          return {
+            status: 'ok',
+            query,
+            grounded: true,
+            summary: answer,
+            sources
+          };
+        }
       }
-      // Fallback without google_search if endpoint restricts grounding
+      // Fallback without google_search if grounded answer was empty or restricted
       const fallbackResp = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: `Provide a crisp, factual 3-sentence briefing for: ${query}` }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 300 }
+          generationConfig: { temperature: 0.2, maxOutputTokens: 2048 }
         })
       });
       if (fallbackResp.ok) {
@@ -448,7 +450,7 @@ async function executeVoiceTool(env, name, args = {}) {
           status: 'ok',
           query,
           grounded: false,
-          summary: parts.map(p => p.text || '').join(' ').trim()
+          summary: parts.filter(p => !p.thought && p.text).map(p => p.text).join(' ').trim()
         };
       }
       return { status: 'error', httpStatus: resp.status };
