@@ -403,7 +403,6 @@ final class GeminiLiveSessionManager: NSObject, ObservableObject {
         // 0. Setup Complete: Gemini Live is ready to stream audio!
         if json["setupComplete"] != nil {
             self.isSetupComplete = true
-            AcousticEarcons.shared.play(.sessionReady)
 
             if let ws = self.webSocketTask {
                 self.drainOutboxBuffer(over: ws)
@@ -411,12 +410,8 @@ final class GeminiLiveSessionManager: NSObject, ObservableObject {
 
             if self.shouldSendGreetingOnSetup {
                 self.shouldSendGreetingOnSetup = false
-                let activeTitle = self.vault.activeConversation?.projectName ?? "all 56 Antigravity projects"
-                self.injectContextMessageIntoLiveSession(
-                    role: "user",
-                    text: "Greet Dr. Mohit warmly in one brief spoken sentence and confirm you are listening for \(activeTitle).",
-                    turnComplete: true
-                )
+                // Play a crisp two-tone chime directly through the car speakers instead of speaking "Good morning"
+                self.audioEngine.playReadyChime()
             }
 
             DispatchQueue.main.async {
@@ -567,6 +562,10 @@ final class GeminiLiveSessionManager: NSObject, ObservableObject {
                             AcousticEarcons.shared.play(.threadSwitched)
                             self.connectionStatusText = "Switched: \(self.vault.activeConversation?.title ?? "")"
                             SteeringWheelController.shared.updateNowPlayingDashboard(isSpeaking: false)
+                        }
+                    } else if name == "save_venture_idea" {
+                        await MainActor.run {
+                            self.connectionStatusText = "Saved Idea to Venture Vault"
                         }
                     }
 

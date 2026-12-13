@@ -24,7 +24,8 @@ final class CarSpeakRuntimeTests: XCTestCase {
             }
         }
 
-        let expectation = XCTestExpectation(description: "Playback state updates cleanly without crash")
+        let expectation = XCTestExpectation(description: "Ready chime and playback state update cleanly without crash")
+        engine.playReadyChime()
         engine.enqueueLiveOutputPCM24k(pcmData)
         engine.flushPlaybackBuffer()
 

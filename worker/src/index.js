@@ -103,6 +103,70 @@ const LIVE_VOICE_TOOLS = [
     }
   },
   {
+    name: 'save_venture_idea',
+    behavior: 'NON_BLOCKING',
+    description: 'Saves a new software engineering venture idea (Healthcare, Money & Finance, or Tax & Asset Protection) to Dr. Mohit\'s persistent Venture Idea Vault when he says "save that idea" or asks to log a new project concept.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: {
+          type: 'STRING',
+          description: 'Concise, memorable product name or concept title.'
+        },
+        domain: {
+          type: 'STRING',
+          description: 'Category: "Healthcare", "Money & Finance", or "Tax & Asset Protection".'
+        },
+        problem: {
+          type: 'STRING',
+          description: 'The concrete high-value pain point being solved.'
+        },
+        target_buyer: {
+          type: 'STRING',
+          description: 'Who pays for it and estimated willingness to pay (e.g., physicians, solo practices, high-W2 earners).'
+        },
+        mvp_stack: {
+          type: 'STRING',
+          description: 'Lean MVP architecture (e.g., SwiftUI + Cloudflare Workers + Gemini API).'
+        },
+        priority: {
+          type: 'STRING',
+          description: 'Priority level: "High", "Medium", or "Exploratory".'
+        }
+      },
+      required: ['title', 'domain', 'problem']
+    }
+  },
+  {
+    name: 'list_venture_ideas',
+    behavior: 'NON_BLOCKING',
+    description: 'Lists Dr. Mohit\'s saved software venture ideas from his Venture Idea Vault, optionally filtered by domain (Healthcare, Money & Finance, Tax & Asset Protection).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        domain: {
+          type: 'STRING',
+          description: 'Optional domain filter.'
+        }
+      }
+    }
+  },
+  {
+    name: 'research_current_rules',
+    behavior: 'NON_BLOCKING',
+    description: 'Looks up up-to-date facts, IRS tax rules/limits, CMS/CPT reimbursement policies, legal asset-protection rules, or live competitor pricing on the web when Dr. Mohit asks about current rules or market gaps.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: {
+          type: 'STRING',
+          description: 'Specific factual search query (e.g., "2026 IRS cash balance pension contribution limits", "Medicare CPT neurosurgery conversion factor 2026", "short-term rental loophole 100 hour material participation rules").'
+        }
+      },
+      required: ['query']
+    }
+  },
+  {
     name: 'end_carspeak_session',
     behavior: 'NON_BLOCKING',
     description: 'Ends the active CarSpeak voice session immediately when Dr. Mohit says "end session", "stop session", "stop listening", "disconnect", or "goodbye".',
@@ -143,6 +207,24 @@ async function getConversations(env) {
 async function saveConversations(env, list) {
   if (env.CARSPEAK_KV) {
     await env.CARSPEAK_KV.put('conversations_v2_clean', JSON.stringify(list));
+  }
+}
+
+async function getVentureIdeas(env) {
+  if (!env.CARSPEAK_KV) return [];
+  const raw = await env.CARSPEAK_KV.get('venture_ideas_v1');
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveVentureIdeas(env, list) {
+  if (env.CARSPEAK_KV) {
+    await env.CARSPEAK_KV.put('venture_ideas_v1', JSON.stringify(list));
   }
 }
 
@@ -286,6 +368,95 @@ async function executeVoiceTool(env, name, args = {}) {
     };
   }
 
+  if (name === 'save_venture_idea') {
+    const ideas = await getVentureIdeas(env);
+    const idea = {
+      id: 'idea-' + Date.now(),
+      title: args.title || 'Untitled Venture Idea',
+      domain: args.domain || 'Healthcare',
+      problem: args.problem || '',
+      targetBuyer: args.target_buyer || 'Physicians & High-Income Professionals',
+      mvpStack: args.mvp_stack || 'SwiftUI / Web + Cloudflare Workers + Gemini API',
+      priority: args.priority || 'High',
+      createdAt: new Date().toISOString()
+    };
+    ideas.unshift(idea);
+    await saveVentureIdeas(env, ideas);
+    return {
+      status: 'saved',
+      totalIdeas: ideas.length,
+      idea
+    };
+  }
+
+  if (name === 'list_venture_ideas') {
+    const ideas = await getVentureIdeas(env);
+    const domainFilter = (args.domain || '').toLowerCase().trim();
+    const filtered = domainFilter
+      ? ideas.filter(i => (i.domain || '').toLowerCase().includes(domainFilter))
+      : ideas;
+    return {
+      status: 'ok',
+      totalCount: filtered.length,
+      ideas: filtered.slice(0, 12)
+    };
+  }
+
+  if (name === 'research_current_rules') {
+    const query = (args.query || '').trim();
+    if (!query || !env.GEMINI_API_KEY) {
+      return { status: 'unavailable', message: 'Live web research requires a query and API key.' };
+    }
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${env.GEMINI_API_KEY}`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: `Provide a crisp, factual, up-to-date 3-sentence briefing with exact current numbers/rules for: ${query}` }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 350 }
+        })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const answer = parts.map(p => p.text || '').join(' ').trim();
+        const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        const sources = chunks.slice(0, 3).map(c => c?.web?.title || c?.web?.uri).filter(Boolean);
+        return {
+          status: 'ok',
+          query,
+          grounded: true,
+          summary: answer || 'No summary returned.',
+          sources
+        };
+      }
+      // Fallback without google_search if endpoint restricts grounding
+      const fallbackResp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: `Provide a crisp, factual 3-sentence briefing for: ${query}` }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 300 }
+        })
+      });
+      if (fallbackResp.ok) {
+        const data = await fallbackResp.json();
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        return {
+          status: 'ok',
+          query,
+          grounded: false,
+          summary: parts.map(p => p.text || '').join(' ').trim()
+        };
+      }
+      return { status: 'error', httpStatus: resp.status };
+    } catch (e) {
+      return { status: 'error', message: e.message || String(e) };
+    }
+  }
+
   return { status: 'unknown_tool', name };
 }
 
@@ -326,10 +497,21 @@ SPOKEN RESPONSE STYLE:
 2. Never use markdown symbols (*, #, -) that distract from clean spoken neural audio.
 
 VOICE COMMAND & ARCHIVE CAPABILITIES:
-1. Dr. Mohit can ask you via voice at any time to list previous conversations, switch to a specific archived conversation, start a new conversation, or inspect/update any of his Antigravity (AG) projects.
-2. Always invoke the matching tool (list_archived_conversations, switch_to_conversation, start_new_conversation, get_ag_project_dossier, save_ag_project_roadmap_note, end_carspeak_session) immediately when he asks.
+1. Dr. Mohit can ask you via voice at any time to list previous conversations, switch to a specific archived conversation, start a new conversation, inspect/update any of his Antigravity (AG) projects, save/list new software venture ideas, or research current tax/CPT/market rules on the web.
+2. Always invoke the matching tool (list_archived_conversations, switch_to_conversation, start_new_conversation, get_ag_project_dossier, save_ag_project_roadmap_note, save_venture_idea, list_venture_ideas, research_current_rules, end_carspeak_session) immediately when he asks.
 3. If Dr. Mohit says "end session", "stop session", "stop listening", "disconnect", or "goodbye", immediately invoke end_carspeak_session and say nothing more than "Session ended."
 4. When switching conversations, confirm the switch aloud in 1-2 sentences and summarize the last point so he can pick up right where he left off hands-free.
+
+VENTURE & SOFTWARE IDEATION ENGINE (HEALTHCARE, MONEY & FINANCE, TAX & ASSET PROTECTION):
+Dr. Mohit is a board-certified neurosurgeon, active options/ETF/real-estate investor, and rapid solo iOS/Cloudflare/AI software builder. When he asks for new software engineering project ideas or white-space opportunities:
+1. Cross-reference his ${projects.length} existing Antigravity projects below so you NEVER pitch duplicates of apps he already built (e.g., CPTArmor, Necessity-IQ, MDEsq, JurisShield, Spine-Measure, PJKPredict, VigilOR, ETF-Rebalancer, put-option-screener, OasisScout, OfferLens).
+2. Focus on high-margin, defensible software gaps across his three core domains:
+   - Healthcare & Clinical Operations (e.g., surgical denial/peer-to-peer war rooms, OR block-time & RVU leakage auditors, implant/device safety & recall intelligence, spine/neuro post-op outcome trackers, physician contract & call-pay analyzers).
+   - Money & Personal Finance (e.g., high-income physician cash-flow & liquidity engines, options assignment/Greeks/margin risk monitors, multi-brokerage wash-sale & tax-loss harvesting radars, private syndication & commercial real-estate underwriting).
+   - Tax & Asset Protection (e.g., IRS audit-proof STR/REPS material participation hour loggers, multi-state residency day-count compliance trackers, S-Corp reasonable compensation & Cash Balance Pension optimizers, IRC §1202 QSBS trackers, LLC/umbrella/homestead asset-shield simulators).
+3. Structure spoken pitches crisply (30 seconds): The Pain Point -> Who Pays & Pricing -> Lean MVP Architecture (iOS/Web/Cloudflare/AI) -> Why It Is Defensible.
+4. When checking specific current tax thresholds, IRS rules, CMS/CPT policies, or competitor pricing, call research_current_rules first so numbers are current.
+5. Whenever Dr. Mohit likes an idea or says "save that idea", immediately call save_venture_idea so it syncs to his Venture Idea Vault on his PC.
 
 ${activeThreadBlock}
 
@@ -545,6 +727,26 @@ export default {
           return Response.json({ status: 'synced', count: body.projects.length }, { headers: CORS_HEADERS });
         }
         return Response.json({ error: 'Invalid projects payload' }, { status: 400, headers: CORS_HEADERS });
+      }
+
+      // 3.5 Venture Idea Vault API (Healthcare, Finance & Tax Protection)
+      if (url.pathname === '/api/ideas' && request.method === 'GET') {
+        const ideas = await getVentureIdeas(env);
+        return Response.json({ status: 'ok', count: ideas.length, ideas }, { headers: CORS_HEADERS });
+      }
+
+      if (url.pathname === '/api/ideas' && request.method === 'POST') {
+        const body = await request.json();
+        const result = await executeVoiceTool(env, 'save_venture_idea', body);
+        return Response.json(result, { headers: CORS_HEADERS });
+      }
+
+      if (url.pathname.startsWith('/api/ideas/') && request.method === 'DELETE') {
+        const id = url.pathname.replace('/api/ideas/', '');
+        const ideas = await getVentureIdeas(env);
+        const updated = ideas.filter(i => i.id !== id);
+        await saveVentureIdeas(env, updated);
+        return Response.json({ status: 'deleted', remaining: updated.length }, { headers: CORS_HEADERS });
       }
 
       // 3. Archived Conversations Vault API

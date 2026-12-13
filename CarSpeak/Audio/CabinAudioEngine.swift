@@ -380,6 +380,35 @@ final class CabinAudioEngine: NSObject, ObservableObject, AVSpeechSynthesizerDel
         }
     }
 
+    /// Plays a crisp 180ms two-tone ascending chime (C5 -> E5) directly through the active 24kHz
+    /// CarPlay/speaker playback pipeline at the user's calibrated `outputGain`.
+    func playReadyChime() {
+        let sampleRate = 24000.0
+        let tone1Count = Int(sampleRate * 0.085) // 85ms C5 (523.25 Hz)
+        let tone2Count = Int(sampleRate * 0.095) // 95ms E5 (659.25 Hz)
+        let totalSamples = tone1Count + tone2Count
+        var pcmData = Data(count: totalSamples * MemoryLayout<Int16>.size)
+
+        pcmData.withUnsafeMutableBytes { raw in
+            guard let ptr = raw.bindMemory(to: Int16.self).baseAddress else { return }
+            let amplitude = 14000.0
+            for i in 0..<totalSamples {
+                let isSecond = i >= tone1Count
+                let localIdx = isSecond ? (i - tone1Count) : i
+                let localLen = isSecond ? tone2Count : tone1Count
+                let freq = isSecond ? 659.25 : 523.25
+                // Smooth sine-squared envelope to eliminate clicks
+                let progress = Double(localIdx) / Double(max(1, localLen - 1))
+                let envelope = sin(Double.pi * progress)
+                let wave = sin(2.0 * Double.pi * freq * Double(localIdx) / sampleRate)
+                ptr[i] = Int16(max(-32767.0, min(32767.0, wave * envelope * amplitude)))
+            }
+        }
+
+        enqueueLiveOutputPCM24k(pcmData)
+        flushPlaybackBuffer()
+    }
+
     private func scheduleCoalescedPCM24k(_ data: Data) {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
