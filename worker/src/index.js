@@ -553,6 +553,18 @@ export default {
                     <key>url</key>
                     <string>${origin}/CarSpeak.ipa</string>
                 </dict>
+                <dict>
+                    <key>kind</key>
+                    <string>display-image</string>
+                    <key>url</key>
+                    <string>${origin}/app-icon-180.png</string>
+                </dict>
+                <dict>
+                    <key>kind</key>
+                    <string>full-size-image</string>
+                    <key>url</key>
+                    <string>${origin}/app-icon-512.png</string>
+                </dict>
             </array>
             <key>metadata</key>
             <dict>
@@ -597,7 +609,9 @@ export default {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-  <title>Install CarSpeak (Ad-Hoc Direct)</title>
+  <title>CarSpeak — Install App</title>
+  <link rel="apple-touch-icon" href="/app-icon-180.png" />
+  <link rel="icon" type="image/png" href="/app-icon-180.png" />
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
@@ -662,9 +676,10 @@ export default {
 </head>
 <body>
   <div class="card">
+    <img src="/app-icon-180.png" alt="CarSpeak Icon" style="width:92px;height:92px;border-radius:22px;box-shadow:0 10px 24px rgba(15,23,42,0.16);margin:0 auto 14px auto;display:block;" />
     <div class="badge">AD-HOC DIRECT • ZERO ASC</div>
     <h1>CarSpeak</h1>
-    <p>Continuous In-Car Neural Co-Pilot with 'Over' Turn-Taking for all 56 Antigravity Projects.</p>
+    <p>Continuous In-Car Neural Co-Pilot for all 69 Antigravity Projects with Venture Idea Vault.</p>
     <a class="btn" href="${itmsUrl}">📲 Tap to Install on iPhone</a>
     <div class="meta">
       Signed for <strong>Alex's iPhone</strong><br/>
